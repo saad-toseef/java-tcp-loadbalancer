@@ -2,19 +2,22 @@ package com.example.loadbalancer;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 
-import com.example.loadbalancer.algorithms.AlgorithmType;
+import com.example.loadbalancer.strategy.AlgorithmType;
 
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class ConfigLoaderTest {
 
 	@Test
-	void load_from_real_config_file() throws Exception {
+	@DisplayName("Load config value from a sample file to internal object test")
+	void appConfigLoadTest() throws Exception {
 	    // Test file
 		Path path = Path.of(
-	        getClass().getClassLoader().getResource("test-config.properties").toURI()
+	        Objects.requireNonNull(getClass().getClassLoader().getResource("test-config.properties")).toURI()
 	    );
 
 	    Config cfg = ConfigLoader.load(path);
@@ -27,4 +30,5 @@ public class ConfigLoaderTest {
 	    assertEquals(5, cfg.getHealthIntervalSec());
 	    assertEquals(1000, cfg.getHealthTimeoutMs());
 	}
+
 }

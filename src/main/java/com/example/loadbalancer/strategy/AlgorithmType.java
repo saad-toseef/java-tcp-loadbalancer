@@ -1,4 +1,4 @@
-package com.example.loadbalancer.algorithms;
+package com.example.loadbalancer.strategy;
 
 /**
  * Possible Load Balancer Algorithms

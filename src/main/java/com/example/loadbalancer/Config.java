@@ -1,6 +1,6 @@
 package com.example.loadbalancer;
 
-import com.example.loadbalancer.algorithms.AlgorithmType;
+import com.example.loadbalancer.strategy.AlgorithmType;
 
 import java.util.List;
 
