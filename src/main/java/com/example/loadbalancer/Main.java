@@ -2,11 +2,10 @@ package com.example.loadbalancer;
 
 import com.example.loadbalancer.core.LoadBalancer;
 import com.example.loadbalancer.core.TcpLoadBalancerServer;
+import com.example.loadbalancer.health.HealthCheckerService;
 
 import java.nio.file.Path;
 
-//TIP To <b>Run</b> code, press <shortcut actionId="Run"/> or
-// click the <icon src="AllIcons.Actions.Execute"/> icon in the gutter.
 public class Main {
     public static void main(String[] args) throws  Exception  {
 
@@ -19,6 +18,15 @@ public class Main {
         TcpLoadBalancerServer tcpLoadBalanceServer =
                 new TcpLoadBalancerServer(config.getIncomingPort() , loadBalancer);
 
-        new Thread(tcpLoadBalanceServer, "*** TCP Load Balancer ***").start();
+        HealthCheckerService healthCheckerService =
+                new HealthCheckerService(loadBalancer , config.getHealthIntervalSec() , config.getHealthTimeoutMs());
+
+        Thread mianLoadBalancerThread = new Thread(tcpLoadBalanceServer, "*** TCP Load Balancer ***");
+        mianLoadBalancerThread.start();
+
+        Thread.sleep(1000);
+
+        Thread healthThread = new Thread(healthCheckerService,"*** Health Check Service ***");
+        healthThread.start();
    }
 }

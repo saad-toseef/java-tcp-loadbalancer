@@ -3,6 +3,7 @@ package com.example.loadbalancer;
 import com.example.loadbalancer.core.Backend;
 import com.example.loadbalancer.core.LoadBalancer;
 import com.example.loadbalancer.core.TcpLoadBalancerServer;
+import com.example.loadbalancer.health.HealthCheckerService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -20,6 +21,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class LoadBalancerServerTest {
     private static final String CONFIG_PATH = "src/test/resources/test-config.properties";
+    private volatile boolean backendIsRunning = true;
+
     @Test
     @DisplayName("End-to-End test of load balancer strategy selection")
     void testLoadBalancerSelectsBackends() throws Exception {
@@ -45,9 +48,9 @@ public class LoadBalancerServerTest {
     @Test
     @DisplayName("End-to-end TCP Integration Test (Backends + LoadBalancer + Client)")
     void integrationTest() throws Exception {
-        ExecutorService executor = Executors.newFixedThreadPool(4);
 
-        // 1Start backend TCP echo servers
+        ExecutorService executor = Executors.newFixedThreadPool(4);
+        // Start backend TCP echo servers
         executor.submit(() -> startEchoServer(8081, "BackendServer1"));
         executor.submit(() -> startEchoServer(8082, "BackendServer2"));
 
@@ -57,8 +60,16 @@ public class LoadBalancerServerTest {
 
         TcpLoadBalancerServer server =
                 new TcpLoadBalancerServer(config.getIncomingPort(), loadBalancer);
-
         executor.submit(server);
+
+        Thread.sleep(1000); // Give time for servers to start
+
+        HealthCheckerService healthCheckerService =
+                new HealthCheckerService(loadBalancer, 1, 500);
+        Thread hcThread = new Thread(healthCheckerService, "Health Checker -Test");
+
+        hcThread.setDaemon(true);
+        hcThread.start();
 
         Thread.sleep(1000); // Give time for servers to start
 
@@ -72,7 +83,7 @@ public class LoadBalancerServerTest {
                 String msg = "hello load balancer";
                 out.println(msg);
 
-                String response = in.readLine(); // Will timeout if no response
+                String response = in.readLine(); // Will time out if no response
 
                 assertNotNull(response, "Response should not be null");
                 assertTrue(response.contains("BackendServer1") || response.contains("BackendServer2"),
@@ -81,22 +92,47 @@ public class LoadBalancerServerTest {
         } finally {
             server.stop();
             executor.shutdownNow();
+            backendIsRunning = false;
         }
+    }
+
+    @Test
+    @DisplayName("Check if all backends are health")
+    void bothBackendsHealthy() throws Exception {
+
+        startEchoServer(8081, "BackendServer1");
+        startEchoServer(8082, "BackendServer1");
+
+        Config config = ConfigLoader.load(Path.of("src/test/resources/test-config.properties"));
+        LoadBalancer loadBalancer = new LoadBalancer(config);
+
+        HealthCheckerService healthCheckerService = new HealthCheckerService (loadBalancer, 1, 500);
+        new Thread(healthCheckerService).start();
+
+        Thread.sleep(2000);
+
+        long alive = loadBalancer.backends().stream().filter(Backend::isAlive).count();
+        assertEquals(2, alive);
     }
 
     /**
-     * Simple echo backend server
+     * Simple echo backend server - in a new thread
      */
     private void startEchoServer(int port, String name) {
-        try (ServerSocket serverSocket = new ServerSocket(port)) {
-            while (true) {
-                Socket client = serverSocket.accept();
-                new Thread(() -> handleClient(client, name)).start();
-            }
-        } catch (Exception ignored) {
-        }
+        new Thread(() -> {
+            try (ServerSocket serverSocket = new ServerSocket(port)) {
+                serverSocket.setSoTimeout(1000); // timeout to check running flag
+                while (backendIsRunning) {
+                    try {
+                        Socket client = serverSocket.accept();
+                        new Thread(() -> handleClient(client, name)).start();
+                    } catch (java.net.SocketTimeoutException e) {
+                        // ignore, loop again
+                    }
+                }
+            } catch (Exception ignored) {}
+        }).start();
     }
-
     private void handleClient(Socket socket, String backendName) {
         try (BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
              PrintWriter out = new PrintWriter(socket.getOutputStream(), true)) {
@@ -108,4 +144,3 @@ public class LoadBalancerServerTest {
         }
     }
 }
-
